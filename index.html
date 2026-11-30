@@ -190,7 +190,7 @@
           </div>
           <div class="range-wrap">
             <div class="range-label"><label for="spread">Glow spread</label><output id="spread-value">WIDE</output></div>
-            <input type="range" id="spread" min="1" max="100" value="82">
+            <input type="range" id="spread" min="1" max="100" value="100">
           </div>
         </div>
 
@@ -252,6 +252,8 @@
     };
     let image = null;
     let imageUrl = null;
+    let processedBase = null;
+    let darkModeApplied = false;
     let detectedWords = [];
     let busy = false;
     let lastToast;
@@ -283,6 +285,8 @@
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       imageUrl = null;
       image = null;
+      processedBase = null;
+      darkModeApplied = false;
       detectedWords = [];
       fileInput.value = "";
       $("file-meta").classList.remove("visible");
@@ -392,27 +396,74 @@
       return { maskCanvas, detected };
     }
 
+    function detectAndApplyDarkMode(canvas) {
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const frame = ctx.getImageData(0,0,canvas.width,canvas.height);
+      const pixels = frame.data;
+      const total = canvas.width * canvas.height;
+      const sampleStride = Math.max(1, Math.floor(total / 16000));
+      let luminanceTotal = 0;
+      let brightPixels = 0;
+      let samples = 0;
+
+      for (let pixel=0; pixel<total; pixel+=sampleStride) {
+        const i=pixel*4;
+        if (pixels[i+3] < 8) continue;
+        const luminance=.2126*pixels[i] + .7152*pixels[i+1] + .0722*pixels[i+2];
+        luminanceTotal += luminance;
+        if (luminance > 165) brightPixels++;
+        samples++;
+      }
+      if (!samples) return false;
+
+      const averageLuminance=luminanceTotal/samples;
+      const brightRatio=brightPixels/samples;
+      // A mostly bright canvas is treated as a light-mode screenshot.
+      const isLightMode=averageLuminance > 148 && brightRatio > .56;
+      if (!isLightMode) return false;
+
+      // Flip luminance while retaining local colour differences. White UI
+      // surfaces become near-black; dark lettering becomes bright lettering.
+      for (let i=0; i<pixels.length; i+=4) {
+        if (pixels[i+3] < 8) continue;
+        const luminance=.2126*pixels[i] + .7152*pixels[i+1] + .0722*pixels[i+2];
+        const targetLuminance=22 + (255-luminance)*.80;
+        const shift=targetLuminance-luminance;
+        pixels[i]=Math.max(0,Math.min(255,pixels[i]+shift));
+        pixels[i+1]=Math.max(0,Math.min(255,pixels[i+1]+shift));
+        pixels[i+2]=Math.max(0,Math.min(255,pixels[i+2]+shift));
+      }
+      ctx.putImageData(frame,0,0);
+      return true;
+    }
+
     function renderGlow() {
-      if (!image || !detectedWords.length) return;
+      if (!image || !processedBase || !detectedWords.length) return;
       const width = resultCanvas.width, height = resultCanvas.height;
       const base = document.createElement("canvas");
       base.width=width; base.height=height;
       const baseCtx=base.getContext("2d");
-      baseCtx.drawImage(image,0,0,width,height);
+      baseCtx.drawImage(processedBase,0,0,width,height);
 
       const {maskCanvas} = makeTextMask(base,detectedWords);
       const color=colors[app.dataset.color] || colors.cyan;
       const power=Number(intensity.value)/100;
-      const radius=5 + Number(spread.value)*0.52;
+      // Deliberately excessive: the glow is allowed to wash over the letters.
+      const radius=12 + Number(spread.value)*1.12;
       const glowCanvas=document.createElement("canvas");
       glowCanvas.width=width; glowCanvas.height=height;
       const glowCtx=glowCanvas.getContext("2d");
       glowCtx.shadowColor=color;
-      glowCtx.shadowBlur=radius*2.15;
+      glowCtx.shadowBlur=radius*3.15;
       glowCtx.drawImage(maskCanvas,0,0);
-      glowCtx.shadowBlur=radius*1.3;
       glowCtx.drawImage(maskCanvas,0,0);
-      glowCtx.shadowBlur=radius*.65;
+      glowCtx.shadowBlur=radius*2.35;
+      glowCtx.drawImage(maskCanvas,0,0);
+      glowCtx.drawImage(maskCanvas,0,0);
+      glowCtx.shadowBlur=radius*1.55;
+      glowCtx.drawImage(maskCanvas,0,0);
+      glowCtx.drawImage(maskCanvas,0,0);
+      glowCtx.shadowBlur=radius*.85;
       glowCtx.drawImage(maskCanvas,0,0);
       glowCtx.shadowBlur=0;
       glowCtx.globalCompositeOperation="source-in";
@@ -424,19 +475,19 @@
       out.drawImage(base,0,0);
       out.save();
       out.globalCompositeOperation="screen";
+      out.globalAlpha=.86 + power*.14;
+      out.drawImage(glowCanvas,0,0);
+      out.drawImage(glowCanvas,0,0);
+      out.drawImage(glowCanvas,0,0);
+      // A final broad overlay intentionally lets the bloom obscure some glyph detail.
       out.globalAlpha=.72 + power*.28;
       out.drawImage(glowCanvas,0,0);
-      out.globalAlpha=.72 + power*.28;
-      out.drawImage(glowCanvas,0,0);
-      // White-hot centers keep the actual letters legible inside the bloom.
-      out.globalAlpha=.65 + power*.35;
-      out.drawImage(maskCanvas,0,0);
       out.restore();
 
       resultCanvas.hidden=false;
       previewEmpty.hidden=true;
       $("download-button").classList.add("visible");
-      $("status").textContent="Words are glowing";
+      $("status").textContent=darkModeApplied ? "Dark mode · words blazing" : "Words blazing";
     }
 
     async function processScreenshot() {
@@ -474,23 +525,29 @@
           await worker.terminate();
         }
         if (!detectedWords.length) {
+          processedBase = null;
+          darkModeApplied = false;
           $("status").textContent="No readable text found";
           $("word-count").textContent="Try a clearer screenshot";
           setProgress("No readable words detected",100);
           toast("No words found. Try a sharper screenshot with larger text.");
           return;
         }
-        setProgress("Building the neon glow…",94);
+        setProgress("Converting screenshot & building the neon glow…",88);
+        darkModeApplied = detectAndApplyDarkMode(workCanvas);
+        processedBase = workCanvas;
         const {detected}=makeTextMask(workCanvas,detectedWords);
         if (!detected) {
+          processedBase = null;
+          darkModeApplied = false;
           $("status").textContent="Text found, but contrast was too low";
           $("word-count").textContent=detectedWords.length+" words recognized";
           toast("Text was recognized, but its pixels blended into the background.");
           return;
         }
-        $("word-count").textContent=detectedWords.length+" words detected";
+        $("word-count").textContent=detectedWords.length+" words detected"+(darkModeApplied ? " · dark mode" : "");
         renderGlow();
-        setProgress("Glow complete",100);
+        setProgress(darkModeApplied ? "Dark mode applied · glow complete" : "Glow complete",100);
       } catch (error) {
         console.error(error);
         $("status").textContent="Could not process screenshot";
