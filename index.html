@@ -129,6 +129,7 @@
                    0 0 calc(19px * var(--glow-strength)) rgba(var(--accent-rgb), .28);
     }
     .empty-state { display: grid; width: 100%; place-items: center; gap: 12px; color: #68748d; text-align: center; }
+    .empty-state[hidden], .output-text[hidden] { display: none; }
     .empty-orb { width: 38px; height: 38px; border: 1px solid rgba(var(--accent-rgb), .26); border-radius: 50%; background: radial-gradient(circle, rgba(var(--accent-rgb), .28), rgba(var(--accent-rgb), .02) 70%); box-shadow: 0 0 28px rgba(var(--accent-rgb), .19); }
     .empty-state p { max-width: 220px; margin: 0; font-size: 12px; line-height: 1.6; }
     .output-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: #77829a; font-size: 11px; }
