@@ -783,6 +783,7 @@
       button.addEventListener("click",()=>{
         app.dataset.color=button.dataset.value;
         document.querySelectorAll(".swatch").forEach(s=>s.setAttribute("aria-pressed",String(s===button)));
+        if(editMode) drawSelectionOverlay();
         renderGlow();
       });
     });
