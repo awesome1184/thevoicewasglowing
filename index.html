@@ -98,7 +98,7 @@
     .preview-head { align-items:flex-start; }
     .preview-sub { margin-top:5px; color:#7f8ba5; font-size:10px; }
     .preview-wrap {
-      display:grid; min-height:420px; place-items:center; padding:16px; overflow:hidden;
+      position:relative; display:grid; min-height:420px; place-items:center; padding:16px; overflow:hidden;
       border:1px solid rgba(var(--accent-rgb),.16); border-radius:16px;
       background:
         linear-gradient(45deg,rgba(255,255,255,.025) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.025) 75%),
@@ -111,6 +111,18 @@
     .preview-empty p { max-width:230px; margin:0; font-size:11px; line-height:1.6; }
     canvas { display:block; max-width:100%; max-height:600px; width:auto; height:auto; object-fit:contain; border-radius:5px; box-shadow:0 12px 45px rgba(0,0,0,.35); }
     canvas[hidden] { display:none; }
+    .canvas-stage { position:relative; display:inline-block; max-width:100%; max-height:600px; line-height:0; }
+    .canvas-stage[hidden] { display:none; }
+    .selection-canvas { position:absolute; inset:0; width:100%; height:100%; max-width:none; max-height:none; object-fit:fill; border-radius:5px; box-shadow:none; cursor:crosshair; touch-action:none; }
+    .selection-canvas[hidden] { display:none; }
+    .editor-controls { margin-top:14px; padding:13px; border:1px solid rgba(var(--accent-rgb),.2); border-radius:13px; background:rgba(var(--accent-rgb),.035); }
+    .editor-controls[hidden] { display:none; }
+    .editor-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .editor-button { min-height:34px; padding:0 11px; border:1px solid rgba(164,184,235,.2); border-radius:9px; color:#c6d2e8; background:rgba(255,255,255,.035); font-size:10px; font-weight:750; }
+    .editor-button:hover,.editor-button.active { border-color:rgba(var(--accent-rgb),.55); color:var(--accent); background:rgba(var(--accent-rgb),.08); }
+    .editor-button:disabled { opacity:.42; cursor:not-allowed; }
+    .selection-count { margin-left:auto; color:var(--accent); font-size:10px; font-variant-numeric:tabular-nums; }
+    .editor-help { margin:10px 0 0; color:#8996af; font-size:10px; line-height:1.55; }
     .preview-footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; margin-top:13px; color:#7f8ba5; font-size:10px; }
     .status { display:inline-flex; align-items:center; gap:7px; }
     .status-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 9px var(--accent); }
@@ -215,9 +227,21 @@
         </div>
         <div class="preview-wrap" id="preview-wrap">
           <div class="preview-empty" id="preview-empty"><div class="orb"></div><p>Your glowing screenshot will appear here. Upload an image to begin.</p></div>
-          <canvas id="result-canvas" hidden></canvas>
+          <div class="canvas-stage" id="canvas-stage" hidden>
+            <canvas id="result-canvas"></canvas>
+            <canvas id="selection-canvas" class="selection-canvas" hidden aria-label="Select words to glow"></canvas>
+          </div>
         </div>
         <div class="preview-footer"><span class="status"><i class="status-dot"></i><span id="status">Waiting for screenshot</span></span><span id="word-count">No words detected</span></div>
+        <div class="editor-controls" id="editor-controls" hidden>
+          <div class="editor-actions">
+            <button class="editor-button" id="edit-toggle" type="button">EDIT SELECTION</button>
+            <button class="editor-button" id="select-all" type="button">SELECT ALL</button>
+            <button class="editor-button" id="clear-selection" type="button">CLEAR</button>
+            <span class="selection-count" id="selection-count">All words selected</span>
+          </div>
+          <p class="editor-help" id="editor-help">Choose which words should glow. Open the editor to click individual words or drag a box around a passage. The screenshot itself is never edited by your selection gestures.</p>
+        </div>
         <button class="download-button" id="download-button" type="button">
           <svg viewBox="0 0 24 24" fill="none"><path d="M12 4v12m0 0 4.5-4.5M12 16l-4.5-4.5M4 19h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           DOWNLOAD GLOWING SCREENSHOT
@@ -236,7 +260,10 @@
     const dropzone = $("dropzone");
     const glowButton = $("glow-button");
     const resultCanvas = $("result-canvas");
+    const canvasStage = $("canvas-stage");
+    const selectionCanvas = $("selection-canvas");
     const previewEmpty = $("preview-empty");
+    const editorControls = $("editor-controls");
     const progress = $("progress");
     const progressBar = $("progress-bar");
     const progressLabel = $("progress-label");
@@ -255,6 +282,9 @@
     let processedBase = null;
     let darkModeApplied = false;
     let detectedWords = [];
+    let selectedWordIndexes = new Set();
+    let editMode = false;
+    let selectionDrag = null;
     let busy = false;
     let lastToast;
 
@@ -288,10 +318,19 @@
       processedBase = null;
       darkModeApplied = false;
       detectedWords = [];
+      selectedWordIndexes = new Set();
+      editMode = false;
+      selectionDrag = null;
+      editorControls.hidden = true;
+      selectionCanvas.hidden = true;
+      canvasStage.hidden = true;
       fileInput.value = "";
       $("file-meta").classList.remove("visible");
       $("file-name").textContent = "";
       resultCanvas.hidden = true;
+      canvasStage.hidden = true;
+      selectionCanvas.hidden = true;
+      editorControls.hidden = true;
       previewEmpty.hidden = false;
       $("download-button").classList.remove("visible");
       $("status").textContent = "Waiting for screenshot";
@@ -322,6 +361,9 @@
         $("word-count").textContent = "Ready to scan";
         previewEmpty.hidden = false;
         resultCanvas.hidden = true;
+        canvasStage.hidden = true;
+        editorControls.hidden = true;
+        selectionCanvas.hidden = true;
       };
       img.onerror = () => { clearImage(); toast("The image could not be opened."); };
       img.src = imageUrl;
@@ -437,6 +479,61 @@
       return true;
     }
 
+    function updateSelectionUI() {
+      const total=detectedWords.length;
+      const selected=selectedWordIndexes.size;
+      $("selection-count").textContent=selected===total ? "All "+total+" words selected" : selected+" / "+total+" selected";
+      $("edit-toggle").classList.toggle("active",editMode);
+      $("edit-toggle").textContent=editMode ? "DONE EDITING" : "EDIT SELECTION";
+      $("editor-help").textContent=editMode
+        ? "Click a word to toggle it. Drag across a passage to add every word inside the box. Selected boxes are outlined in neon; grey boxes stay unlit."
+        : "Choose which words should glow. Open the editor to click individual words or drag a box around a passage.";
+      $("select-all").disabled=selected===total;
+      $("clear-selection").disabled=selected===0;
+    }
+
+    function drawSelectionOverlay(marquee=null) {
+      if (selectionCanvas.width!==resultCanvas.width) selectionCanvas.width=resultCanvas.width;
+      if (selectionCanvas.height!==resultCanvas.height) selectionCanvas.height=resultCanvas.height;
+      const ctx=selectionCanvas.getContext("2d");
+      const width=selectionCanvas.width, height=selectionCanvas.height;
+      ctx.clearRect(0,0,width,height);
+      const color=colors[app.dataset.color] || colors.cyan;
+      for(let i=0;i<detectedWords.length;i++){
+        const box=detectedWords[i].bbox;
+        const x=box.x0,y=box.y0,w=box.x1-box.x0,h=box.y1-box.y0;
+        const selected=selectedWordIndexes.has(i);
+        ctx.save();
+        ctx.lineWidth=Math.max(1.5,Math.min(4,width/700));
+        ctx.setLineDash(selected?[]:[5,4]);
+        ctx.strokeStyle=selected?color:"rgba(205,215,238,.62)";
+        ctx.fillStyle=selected?"rgba(0,245,255,.10)":"rgba(130,145,175,.055)";
+        ctx.fillRect(x,y,w,h);
+        ctx.strokeRect(x,y,w,h);
+        ctx.restore();
+      }
+      if(marquee){
+        const x=Math.min(marquee.x,marquee.currentX);
+        const y=Math.min(marquee.y,marquee.currentY);
+        const w=Math.abs(marquee.currentX-marquee.x);
+        const h=Math.abs(marquee.currentY-marquee.y);
+        ctx.save();
+        ctx.fillStyle="rgba(255,255,255,.12)";
+        ctx.strokeStyle=color;
+        ctx.lineWidth=Math.max(1.5,width/900);
+        ctx.setLineDash([7,5]);
+        ctx.fillRect(x,y,w,h);
+        ctx.strokeRect(x,y,w,h);
+        ctx.restore();
+      }
+    }
+
+    function updateSelectionOverlayMode() {
+      selectionCanvas.hidden=!editMode || !detectedWords.length;
+      if(editMode && detectedWords.length) drawSelectionOverlay();
+      updateSelectionUI();
+    }
+
     function renderGlow() {
       if (!image || !processedBase || !detectedWords.length) return;
       const width = resultCanvas.width, height = resultCanvas.height;
@@ -445,7 +542,19 @@
       const baseCtx=base.getContext("2d");
       baseCtx.drawImage(processedBase,0,0,width,height);
 
-      const {maskCanvas} = makeTextMask(base,detectedWords);
+      const activeWords=detectedWords.filter((word,index)=>selectedWordIndexes.has(index));
+      const out=resultCanvas.getContext("2d");
+      out.clearRect(0,0,width,height);
+      out.drawImage(base,0,0);
+      if(!activeWords.length){
+        canvasStage.hidden=false;
+        resultCanvas.hidden=false;
+        previewEmpty.hidden=true;
+        $("status").textContent="No words selected";
+        $("download-button").classList.add("visible");
+        return;
+      }
+      const {maskCanvas} = makeTextMask(base,activeWords);
       const color=colors[app.dataset.color] || colors.cyan;
       const power=Number(intensity.value)/100;
       // Deliberately excessive: the glow is allowed to wash over the letters.
@@ -470,9 +579,6 @@
       glowCtx.fillStyle=color;
       glowCtx.fillRect(0,0,width,height);
 
-      const out=resultCanvas.getContext("2d");
-      out.clearRect(0,0,width,height);
-      out.drawImage(base,0,0);
       out.save();
       out.globalCompositeOperation="screen";
       out.globalAlpha=.86 + power*.14;
@@ -484,10 +590,11 @@
       out.drawImage(glowCanvas,0,0);
       out.restore();
 
+      canvasStage.hidden=false;
       resultCanvas.hidden=false;
       previewEmpty.hidden=true;
       $("download-button").classList.add("visible");
-      $("status").textContent=darkModeApplied ? "Dark mode · words blazing" : "Words blazing";
+      $("status").textContent=(darkModeApplied ? "Dark mode · " : "")+activeWords.length+" selected words blazing";
     }
 
     async function processScreenshot() {
@@ -498,6 +605,12 @@
       }
       setBusy(true);
       detectedWords=[];
+      selectedWordIndexes=new Set();
+      editMode=false;
+      selectionDrag=null;
+      editorControls.hidden=true;
+      selectionCanvas.hidden=true;
+      canvasStage.hidden=true;
       $("status").textContent="Scanning screenshot";
       $("word-count").textContent="Detecting lettering…";
       try {
@@ -509,6 +622,7 @@
         workCanvas.width=width; workCanvas.height=height;
         workCanvas.getContext("2d",{willReadFrequently:true}).drawImage(image,0,0,width,height);
         resultCanvas.width=width; resultCanvas.height=height;
+        selectionCanvas.width=width; selectionCanvas.height=height;
 
         setProgress("Loading text recognition…",5);
         const worker=await Tesseract.createWorker("eng",1,{
@@ -545,6 +659,10 @@
           toast("Text was recognized, but its pixels blended into the background.");
           return;
         }
+        selectedWordIndexes=new Set(detectedWords.map((word,index)=>index));
+        editorControls.hidden=false;
+        editMode=false;
+        updateSelectionUI();
         $("word-count").textContent=detectedWords.length+" words detected"+(darkModeApplied ? " · dark mode" : "");
         renderGlow();
         setProgress(darkModeApplied ? "Dark mode applied · glow complete" : "Glow complete",100);
@@ -555,6 +673,50 @@
       } finally {
         setBusy(false);
       }
+    }
+
+    function canvasPoint(event) {
+      const rect=selectionCanvas.getBoundingClientRect();
+      return {
+        x:(event.clientX-rect.left)*(resultCanvas.width/rect.width),
+        y:(event.clientY-rect.top)*(resultCanvas.height/rect.height)
+      };
+    }
+
+    function finishSelectionGesture(event) {
+      if(!selectionDrag) return;
+      const point=canvasPoint(event);
+      const drag=selectionDrag;
+      selectionDrag=null;
+      try { selectionCanvas.releasePointerCapture(event.pointerId); } catch {}
+      const distance=Math.hypot(point.x-drag.x,point.y-drag.y);
+      if(distance>9){
+        const left=Math.min(drag.x,point.x),right=Math.max(drag.x,point.x);
+        const top=Math.min(drag.y,point.y),bottom=Math.max(drag.y,point.y);
+        let added=0;
+        detectedWords.forEach((word,index)=>{
+          const b=word.bbox;
+          const intersects=b.x1>=left && b.x0<=right && b.y1>=top && b.y0<=bottom;
+          if(intersects && !selectedWordIndexes.has(index)){selectedWordIndexes.add(index);added++;}
+        });
+        if(!added) toast("No new words inside that selection.");
+      } else {
+        let hit=-1,best=Infinity;
+        detectedWords.forEach((word,index)=>{
+          const b=word.bbox;
+          if(point.x>=b.x0-3 && point.x<=b.x1+3 && point.y>=b.y0-3 && point.y<=b.y1+3){
+            const distanceToCenter=Math.hypot(point.x-(b.x0+b.x1)/2,point.y-(b.y0+b.y1)/2);
+            if(distanceToCenter<best){best=distanceToCenter;hit=index;}
+          }
+        });
+        if(hit>=0){
+          if(selectedWordIndexes.has(hit)) selectedWordIndexes.delete(hit);
+          else selectedWordIndexes.add(hit);
+        }
+      }
+      drawSelectionOverlay();
+      updateSelectionUI();
+      renderGlow();
     }
 
     function downloadResult() {
@@ -576,6 +738,42 @@
     $("remove-file").addEventListener("click",clearImage);
     glowButton.addEventListener("click",processScreenshot);
     $("download-button").addEventListener("click",downloadResult);
+    $("edit-toggle").addEventListener("click",()=>{
+      editMode=!editMode;
+      updateSelectionOverlayMode();
+    });
+    $("select-all").addEventListener("click",()=>{
+      selectedWordIndexes=new Set(detectedWords.map((word,index)=>index));
+      drawSelectionOverlay();
+      updateSelectionUI();
+      renderGlow();
+    });
+    $("clear-selection").addEventListener("click",()=>{
+      selectedWordIndexes.clear();
+      drawSelectionOverlay();
+      updateSelectionUI();
+      renderGlow();
+    });
+    selectionCanvas.addEventListener("pointerdown",event=>{
+      if(!editMode || !detectedWords.length) return;
+      event.preventDefault();
+      const point=canvasPoint(event);
+      selectionDrag={x:point.x,y:point.y,currentX:point.x,currentY:point.y};
+      selectionCanvas.setPointerCapture(event.pointerId);
+    });
+    selectionCanvas.addEventListener("pointermove",event=>{
+      if(!selectionDrag) return;
+      const point=canvasPoint(event);
+      selectionDrag.currentX=point.x;
+      selectionDrag.currentY=point.y;
+      drawSelectionOverlay(selectionDrag);
+    });
+    selectionCanvas.addEventListener("pointerup",finishSelectionGesture);
+    selectionCanvas.addEventListener("pointercancel",event=>{
+      if(!selectionDrag) return;
+      selectionDrag=null;
+      drawSelectionOverlay();
+    });
 
     for(const type of ["dragenter","dragover"]) dropzone.addEventListener(type,event=>{event.preventDefault();dropzone.classList.add("dragging");});
     for(const type of ["dragleave","drop"]) dropzone.addEventListener(type,event=>{event.preventDefault();dropzone.classList.remove("dragging");});
