@@ -357,6 +357,14 @@
         }
       },
       {
+        pattern: /\b(?:this|that|it)\s+is\s+the\s+(?:dumbest|stupidest|worst)\s+(?:idea|thing|take|decision)(?:\s+(?:i(?:'ve| have)\s+)?ever\s+(?:seen|heard))?/gi,
+        replacements: {
+          kind: "this could use a little more thought",
+          clear: "this is not a strong idea",
+          bright: "this could turn into a stronger idea"
+        }
+      },
+      {
         pattern: /\b(?:this|that|it)\s+is\s+(?:so\s+)?(?:stupid|dumb|idiotic)\b/gi,
         replacements: {
           kind: "this could use a little more thought",
