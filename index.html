@@ -324,6 +324,30 @@
         }
       },
       {
+        pattern: /\b(?:you're|you are)\s+(?:completely\s+|totally\s+)?(?:wrong|incorrect)\b/gi,
+        replacements: {
+          kind: "I see this differently",
+          clear: "I disagree with that point",
+          bright: "There may be another way to look at this"
+        }
+      },
+      {
+        pattern: /\b(?:you don't know what you're talking about|you have no idea what you're talking about)\b/gi,
+        replacements: {
+          kind: "I don't think this explanation is clear yet",
+          clear: "I don't think this argument is supported",
+          bright: "I think there's room to make this explanation stronger"
+        }
+      },
+      {
+        pattern: /\b(?:this|that|it) sucks\b/gi,
+        replacements: {
+          kind: "this could be better",
+          clear: "this isn't working for me",
+          bright: "this has potential with a few improvements"
+        }
+      },
+      {
         pattern: /\b(?:you're|you are)\s+(?:such\s+)?(?:an?\s+)?(?:idiot|moron|loser)\b/gi,
         replacements: {
           kind: "I see this differently",
