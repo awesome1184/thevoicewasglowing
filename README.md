@@ -1,34 +1,35 @@
 # The Voice Was Glowing
 
-A small, browser-based filter that turns a rough internet comment into a clearer, kinder version, then previews it with a neon text glow.
+Upload a screenshot of an internet comment and make the **actual letters** glow intensely. The screenshot itself is preserved: the app does not rewrite, paraphrase, or regenerate the comment.
 
 ## Use it
 
-1. Open [the live page](https://awesome1184.github.io/thevoicewasglowing/) once GitHub Pages is enabled.
-2. Paste or type a comment.
-3. Pick a tone: **Kind**, **Clear & direct**, or **Positive**.
-4. Choose a glow color and intensity.
-5. Select **Make it glow**, then copy the result.
+Open the GitHub Pages site: https://awesome1184.github.io/thevoicewasglowing/
 
-You can also press **Ctrl/⌘ + Enter** while typing to run the filter.
+1. Upload a PNG, JPG, or WebP screenshot (up to 15 MB).
+2. Pick a neon color.
+3. Set the glow intensity and spread. Both default to very high values.
+4. Select **Find the words & make them glow**.
+5. Download the glowing screenshot as a PNG.
+
+## How it works
+
+- Tesseract.js recognizes word locations in the screenshot.
+- The app samples the pixels around each recognized word to isolate the original letter shapes.
+- It layers several wide, bright neon blooms behind those letter pixels, then adds a white-hot core.
+- The image is processed in your browser. The screenshot is not uploaded to a server. Tesseract.js and its English language data are loaded from jsDelivr when needed.
+
+The filter works best on clear screenshots with readable, high-contrast text. If the source text blends into its background, some glyph pixels may be missed.
 
 ## Run locally
 
-No build step, dependencies, API key, or server are required. Open `index.html` in a modern browser.
+Open `index.html` in a modern browser with an internet connection (needed to load Tesseract.js and its language model). No build step, server, API key, or package installation is required.
 
-## How the filter works
+## GitHub Pages
 
-The app runs entirely in the browser. It uses a small set of phrase-level substitutions for common insults and hostile wording, normalizes shouting and repeated punctuation, and applies the selected tone. It does not call an AI service, scrape comment URLs, or send text to a server. Paste the comment text you want to transform.
-
-The rewrite is intentionally lightweight. It can miss context, change nuance, or produce an awkward sentence, so review the output before posting.
-
-## Deploy with GitHub Pages
-
-1. In the repository, open **Settings → Pages**.
-2. Under **Build and deployment**, choose **Deploy from a branch**.
-3. Select the `main` branch and `/ (root)`, then save.
-4. GitHub will publish the static site at the URL above after the Pages build completes.
+The `.github/workflows/deploy.yml` workflow deploys the repository root to GitHub Pages on pushes to `main` and on manual dispatch. The repository must have GitHub Actions allowed and the workflow token must have Pages deployment permissions. The first deployment may also require Pages to be enabled for the repository by an administrator.
 
 ## Files
 
-- `index.html` — the complete responsive app, styles, and client-side filter.
+- `index.html` — screenshot uploader, in-browser OCR, pixel-level neon glow, preview, and PNG export.
+- `.github/workflows/deploy.yml` — GitHub Pages deployment workflow.
